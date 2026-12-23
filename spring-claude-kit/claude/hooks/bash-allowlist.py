@@ -18,7 +18,7 @@ Regras:
 - Antes do shlex, cada caractere é conferido (o shell expande coisas que o shlex não vê):
   fora de aspas, só letras, números, espaço e _ . / : = , @ % + - * ? ~ |, mais \( e \) no find
   e o '2>&1' como palavra isolada. Tudo o mais bloqueia ($ { } ( ) [ ] ! ; & < > ` # \ e quebra de linha).
-  * e ? sem aspas só depois de um começo literal que não seja opção (target/*.txt sim, -delet? e * não).
+  * e ? sem aspas só em find/grep, e depois de um começo literal que não seja opção (target/*.txt sim, -delet? e * não).
   Dentro de '...' vale tudo. Dentro de "..." bloqueia $ e `. $'...' e $"..." bloqueiam.
 - Antes do comando, só as variáveis MAVEN_OPTS, GRADLE_OPTS e JAVA_HOME (ex.: MAVEN_OPTS=-Xmx2g ./mvnw).
   Elas são removidas antes do teste do regex. Qualquer outra atribuição (PATH, LD_PRELOAD...) bloqueia.
@@ -46,7 +46,9 @@ MAVEN_EXEC = re.compile(r"^(exec:|antrun:|-Dexec\.)|exec-maven-plugin|maven-antr
 GRADLE_EXEC = re.compile(r"^(-I|--init-script|-Dorg\.gradle\.jvmargs)")
 SAFE_UNQUOTED = set(" _./:=,@%+-*?~|")
 # Um * ou ? sem aspas vira nome de arquivo depois desta checagem, e um arquivo pode se chamar "-delete".
-# Só é seguro se o começo literal da palavra impede que ela vire uma opção perigosa.
+# Só passa em find/grep, e se o começo literal da palavra impede que ela vire uma opção perigosa.
+# Em Maven, Gradle e git nem isso basta: um arquivo "exec:exec" faria "exe?:exec" virar um goal.
+GLOB_SEGMENT = re.compile(r"\s*(find|grep|egrep) ")
 SAFE_GLOB_PREFIX = re.compile(r"[\w./~]|--(include|exclude)(-dir)?=")
 FIND_SEGMENT = re.compile(r"^\s*find\s")
 STDERR_TO_STDOUT = re.compile(r"(?<![^\s|])2>&1(?![^\s|])")
@@ -102,8 +104,8 @@ def check_chars(command: str) -> None:
             )
         elif c == " ":
             word = i + 1
-        elif c in "*?" and not SAFE_GLOB_PREFIX.match(command[word:i]):
-            block(f"Bloqueado: * ou ? sem aspas pode virar uma opção (arquivo chamado -delete). Use aspas simples, ex.: -name '*.java'. Recebido: {command!r}")
+        elif c in "*?" and not (GLOB_SEGMENT.match(segment) and SAFE_GLOB_PREFIX.match(command[word:i])):
+            block(f"Bloqueado: * ou ? sem aspas vira nome de arquivo e pode mudar o comando. Use aspas simples, ex.: -name '*.java'. Recebido: {command!r}")
         segment += command[i:i + 1]
         i += 1
     if quote:
