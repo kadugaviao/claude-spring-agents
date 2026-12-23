@@ -127,6 +127,19 @@ bash = [
     (ALL, 'find . -name "-exec"', B),              # falso positivo aceito: nenhuma posição é isenta
     (ALL, "find . -printf -name -delete", B),      # -name aqui é valor do -printf, e -delete é ação
     (ALL, "find . -links -name -delete", B),
+    # glob sem aspas pode virar uma opção se existir um arquivo com esse nome
+    (ALL, "find . -delet?", B),
+    (ALL, "find . -exe? id +", B),
+    (ALL, "find . *", B),
+    (ALL, "find . ?delete", B),
+    (ALL, "find . '-'delet?", B),
+    (ALL, "find . '- b'*", B),
+    (ALL, "grep x a | find . *", B),
+    (["RV", "TW", "MG"], "git diff *", B),
+    (["RV", "TW", "MG"], "git diff --outpu?=x", B),
+    (["BR", "TW", "MG"], "./mvnw -Dexe?.executable=id test", B),
+    (ALL, "grep -rn x --include=*.java src", A),
+    (ALL, "find target/*.txt ./src/* -name '*.java'", A),
     (ALL, "find . -name '*.class' -delete", B),
     (ALL, "find . -rm", B),
     (ALL, "find . -exec rm x +", B),

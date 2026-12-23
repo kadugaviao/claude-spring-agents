@@ -18,6 +18,7 @@ Regras:
 - Antes do shlex, cada caractere é conferido (o shell expande coisas que o shlex não vê):
   fora de aspas, só letras, números, espaço e _ . / : = , @ % + - * ? ~ |, mais \( e \) no find
   e o '2>&1' como palavra isolada. Tudo o mais bloqueia ($ { } ( ) [ ] ! ; & < > ` # \ e quebra de linha).
+  * e ? sem aspas só depois de um começo literal que não seja opção (target/*.txt sim, -delet? e * não).
   Dentro de '...' vale tudo. Dentro de "..." bloqueia $ e `. $'...' e $"..." bloqueiam.
 - Antes do comando, só as variáveis MAVEN_OPTS, GRADLE_OPTS e JAVA_HOME (ex.: MAVEN_OPTS=-Xmx2g ./mvnw).
   Elas são removidas antes do teste do regex. Qualquer outra atribuição (PATH, LD_PRELOAD...) bloqueia.
@@ -44,6 +45,9 @@ FIND_FORBIDDEN = {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-rm", "-fpri
 MAVEN_EXEC = re.compile(r"^(exec:|antrun:|-Dexec\.)|exec-maven-plugin|maven-antrun-plugin")
 GRADLE_EXEC = re.compile(r"^(-I|--init-script|-Dorg\.gradle\.jvmargs)")
 SAFE_UNQUOTED = set(" _./:=,@%+-*?~|")
+# Um * ou ? sem aspas vira nome de arquivo depois desta checagem, e um arquivo pode se chamar "-delete".
+# Só é seguro se o começo literal da palavra impede que ela vire uma opção perigosa.
+SAFE_GLOB_PREFIX = re.compile(r"[\w./~]|--(include|exclude)(-dir)?=")
 FIND_SEGMENT = re.compile(r"^\s*find\s")
 STDERR_TO_STDOUT = re.compile(r"(?<![^\s|])2>&1(?![^\s|])")
 # ( e ) só chegam aqui vindos de \( \) no find ou de aspas (check_chars barra o resto).
@@ -66,7 +70,7 @@ def tokenize(command: str) -> list[str]:
 
 def check_chars(command: str) -> None:
     """Lista de caracteres permitidos, respeitando aspas, antes de qualquer interpretação."""
-    quote, segment, i = "", "", 0
+    quote, segment, i, word = "", "", 0, 0  # word: índice onde começa a palavra atual
     while i < len(command):
         c = command[i]
         if quote == "'":
@@ -89,12 +93,17 @@ def check_chars(command: str) -> None:
         elif c == "|":
             segment = ""
             i += 1
+            word = i
             continue
         elif not (c.isalnum() or c in SAFE_UNQUOTED):
             block(
                 f"Bloqueado: caractere {c!r} fora de aspas. Fora de aspas só valem letras, números, espaço "
                 f"e _ . / : = , @ % + - * ? ~ | (e \\( \\) no find). Use aspas simples. Recebido: {command!r}"
             )
+        elif c == " ":
+            word = i + 1
+        elif c in "*?" and not SAFE_GLOB_PREFIX.match(command[word:i]):
+            block(f"Bloqueado: * ou ? sem aspas pode virar uma opção (arquivo chamado -delete). Use aspas simples, ex.: -name '*.java'. Recebido: {command!r}")
         segment += command[i:i + 1]
         i += 1
     if quote:
