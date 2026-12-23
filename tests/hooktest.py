@@ -9,6 +9,7 @@ Copia claude/hooks/ para um HOME temporário e roda o comando LITERAL do frontma
 Exit 0 se todos os casos batem com o esperado; exit 1 caso contrário.
 """
 import json, os, re, shutil, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 KIT = Path(__file__).resolve().parent.parent / "spring-claude-kit" / "claude"
@@ -203,14 +204,17 @@ bash = [
     (ALL, "mvnw-evil test", B),
 ]
 
-fails, total = [], 0
-for agents, cmd, exp in bash:
-    for ag in agents:
-        for sh in ("sh", "bash"):
-            total += 1
-            rc = run(ag, "Bash", {"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(WORK)}, shell=sh)
-            if rc != exp:
-                fails.append(f"BASH {ag} {sh} esperado={exp} veio={rc}: {cmd!r}")
+fails = []
+casos = [(ag, cmd, exp, sh) for agents, cmd, exp in bash for ag in agents for sh in ("sh", "bash")]
+total = len(casos)
+
+def roda_bash(caso):
+    ag, cmd, exp, sh = caso
+    rc = run(ag, "Bash", {"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(WORK)}, shell=sh)
+    return None if rc == exp else f"BASH {ag} {sh} esperado={exp} veio={rc}: {cmd!r}"
+
+with ThreadPoolExecutor(os.cpu_count()) as pool:
+    fails += filter(None, pool.map(roda_bash, casos))
 
 # --- guard-paths ---
 proj = WORK / "proj"
@@ -246,12 +250,24 @@ guard = [
     ("MG", "Edit", outside / "V1__x.sql", B),
     ("MG", "Write", Path("/etc/x"), B),
     ("MG", "Edit", mig / "R__view.sql", A),
+    ("TW", "Write", proj / "src/test/java/com espaço/AT.java", A),
+    ("TW", "Write", proj / "src/testes/java/A.java", B),          # parece src/test, mas não é
+    ("TW", "Write", proj / "src/test", B),                        # a própria pasta
+    ("TW", "Write", "~/src/test/java/A.java", B),                 # ~ é a home, fora do projeto
+    ("MG", "Edit", proj / "src/main/../main/resources/db/migration/V1__init.sql", B),  # commitada, caminho disfarçado
+    ("MG", "Write", mig / "V1_1__sub.sql", A),
+    ("MG", "Write", mig / "nova pasta/V6__x.sql", A),
 ]
 for ag, tool, path, exp in guard:
     total += 1
     rc = run(ag, "Edit|Write", {"tool_name": tool, "tool_input": {"file_path": str(path)}, "cwd": str(proj)}, env=env)
     if rc != exp:
         fails.append(f"GUARD {ag} esperado={exp} veio={rc}: {path}")
+# sem CLAUDE_PROJECT_DIR, vale o cwd
+for path, exp in ((proj / "src/test/java/AT.java", A), (WORK / "outro/src/test/java/A.java", B)):
+    total += 1
+    if run("TW", "Edit|Write", {"tool_name": "Write", "tool_input": {"file_path": str(path)}, "cwd": str(proj)}, env={"CLAUDE_PROJECT_DIR": ""}) != exp:
+        fails.append(f"GUARD TW sem CLAUDE_PROJECT_DIR esperado={exp}: {path}")
 for ag in ("TW", "MG"):
     total += 2
     if run(ag, "Edit|Write", {"tool_name": "Write", "tool_input": {}}, env=env) != B:
