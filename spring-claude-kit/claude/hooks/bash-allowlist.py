@@ -3,14 +3,16 @@ r"""
 Hook PreToolUse para Bash: só libera comandos cujo início casa com um regex.
 
 Uso (no frontmatter do agente):
-    python3 "$HOME/.claude/hooks/bash-allowlist.py" '^git (diff|log|show|status)\b'
+    python3 "$HOME/.claude/hooks/bash-allowlist.py" '^git (diff|log|show|status)\b' || exit 2
 
 Regras:
 - O comando é dividido com shlex, respeitando aspas. O regex é testado contra o
   primeiro comando já normalizado (shlex.join).
 - grep e find são sempre liberados, como primeiro comando ou depois de um pipe. No Linux, macOS e WSL
   o Claude Code tira Glob e Grep de quem tem Bash e busca com find/grep pelo Bash.
-  No find, ações que executam, apagam ou gravam arquivo (-exec, -delete, -fprint...) bloqueiam.
+  No find, ações que executam, apagam ou gravam arquivo (-exec, -delete, -fprint...) bloqueiam
+  em qualquer posição: adivinhar o que é valor de outra opção abre brecha (find . -printf -name -delete).
+- O wrapper do projeto pelo caminho completo (/projeto/mvnw) vale como ./mvnw.
 - Pipes só para leitura (grep, egrep, find, head, tail, wc, cut). xargs não.
 - Maven: bloqueia exec:, antrun: e -Dexec.*. Gradle: bloqueia -I, --init-script e -Dorg.gradle.jvmargs.
 - Antes do shlex, cada caractere é conferido (o shell expande coisas que o shlex não vê):
@@ -22,11 +24,13 @@ Regras:
 - Em comandos git, '--no-pager' entre as opções globais é removido antes do teste do regex.
   O caminho de '-C' com espaço chega ao regex entre aspas simples (shlex.join), ex.: git -C '/a b' diff.
 
-Saída: exit 0 libera; exit 2 bloqueia, e a mensagem no stderr volta para o Claude.
+Saída: exit 0 libera; exit 2 bloqueia, e a mensagem no stderr volta para o Claude. Qualquer outro código
+(erro no script, python3 ausente) liberaria a ação; por isso o "|| exit 2" no frontmatter.
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import sys
@@ -36,9 +40,6 @@ SEARCH = {"grep", "find"}
 SAFE_PIPES = {"grep", "egrep", "find", "head", "tail", "wc", "cut"}
 # -rm é sinônimo de -delete no bfs, o find embutido do Claude Code.
 FIND_FORBIDDEN = {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-rm", "-fprint", "-fprint0", "-fprintf", "-fls"}
-# Opções do find cujo próximo token é valor, não ação (find . -name "-exec" é inofensivo).
-FIND_TAKES_VALUE = {"-name", "-iname", "-path", "-ipath", "-wholename", "-regex", "-iregex", "-lname",
-                    "-newer", "-type", "-user", "-group", "-perm", "-size", "-mtime", "-mmin", "-maxdepth", "-mindepth"}
 # Argumentos que fazem Maven/Gradle rodar comando ou script arbitrário.
 MAVEN_EXEC = re.compile(r"^(exec:|antrun:|-Dexec\.)|exec-maven-plugin|maven-antrun-plugin")
 GRADLE_EXEC = re.compile(r"^(-I|--init-script|-Dorg\.gradle\.jvmargs)")
@@ -111,16 +112,13 @@ def strip_no_pager(words: list[str]) -> list[str]:
     return words
 
 
-def has_find_action(words: list[str]) -> bool:
-    skip = False
-    for word in words[1:]:
-        if skip:
-            skip = False
-        elif word in FIND_TAKES_VALUE:
-            skip = True
-        elif word in FIND_FORBIDDEN:
-            return True
-    return False
+def local_wrapper(word: str, cwd: str) -> str:
+    """O wrapper do próprio projeto chamado pelo caminho completo vale como ./mvnw ou ./gradlew."""
+    for root in (os.environ.get("CLAUDE_PROJECT_DIR"), cwd):
+        for name in ("mvnw", "gradlew"):
+            if root and word == f"{root.rstrip('/')}/{name}":
+                return f"./{name}"
+    return word
 
 
 def main() -> None:
@@ -174,6 +172,7 @@ def main() -> None:
         first = first[1:]
         if not first:
             block(f"Bloqueado: só atribuição de variável, sem comando. Recebido: {command!r}")
+    first = [local_wrapper(first[0], data.get("cwd") or ""), *first[1:]]
     if first[0] == "git":
         first = strip_no_pager(first)
     if first[0] not in SEARCH and not allowed.match(shlex.join(first)):
@@ -182,7 +181,7 @@ def main() -> None:
         if segment[0] not in SAFE_PIPES:
             block(f"Bloqueado: pipe só é permitido para {'/'.join(sorted(SAFE_PIPES))}. Recebido: {shlex.join(segment)!r}")
     for segment in [first, *pipes]:
-        if segment[0] == "find" and has_find_action(segment):
+        if segment[0] == "find" and FIND_FORBIDDEN.intersection(segment):
             block(f"Bloqueado: find só para busca; {'/'.join(sorted(FIND_FORBIDDEN))} não são permitidos. Recebido: {command!r}")
     tool = first[0].rsplit("/", 1)[-1]
     args = first[1:]

@@ -53,7 +53,9 @@ bash = [
     (ALL, "find src -name '*.java' -path '*migration*'", A),
     (ALL, "find . -type f -name '*.sql' | head -20", A),
     (ALL, r"find . \( -name '*.java' -o -name '*.kt' \) -not -path '*/.git/*'", A),
-    (ALL, 'find . -name "-exec"', A),
+    (["BR", "TW", "MG"], f"{WORK}/mvnw -f {WORK}/pom.xml -B verify", A),  # wrapper do projeto, caminho completo
+    (["BR", "TW", "MG"], f"{WORK}/gradlew build", A),
+    (ALL, "grep -rn '' src --include='*.java'", A),
     (ALL, "grep -rn --include='*.java' '@Transactional' src", A),
     (ALL, "grep -rn @Transactional src", A),
     (ALL, 'grep -rn "Transactional(" src', A),
@@ -122,6 +124,9 @@ bash = [
     (ALL, r"grep x \( y", B),
     # --- find com ações ---
     (ALL, "find . -delete", B),
+    (ALL, 'find . -name "-exec"', B),              # falso positivo aceito: nenhuma posição é isenta
+    (ALL, "find . -printf -name -delete", B),      # -name aqui é valor do -printf, e -delete é ação
+    (ALL, "find . -links -name -delete", B),
     (ALL, "find . -name '*.class' -delete", B),
     (ALL, "find . -rm", B),
     (ALL, "find . -exec rm x +", B),
@@ -144,6 +149,10 @@ bash = [
     (ALL, "bash mvnw test", B),
     (["BR"], "git status", B),
     (["RV"], "./mvnw test", B),
+    (["RV"], f"{WORK}/mvnw test", B),
+    (ALL, "/tmp/outro/mvnw test", B),              # wrapper de fora do projeto
+    (ALL, f"{WORK}/../x/mvnw test", B),
+    (ALL, f"{WORK}/sub/mvnw test", B),
     (["RV", "TW", "MG"], "git push", B),
     (["RV", "TW", "MG"], "git --no-pager push", B),
     (["RV", "TW", "MG"], "git branch -D main", B),
@@ -227,6 +236,17 @@ for ag in ("TW", "MG"):
         fails.append(f"GUARD {ag} sem file_path deveria bloquear")
     if run(ag, "Edit|Write", None, env=env, raw="lixo") != B:
         fails.append(f"GUARD {ag} JSON inválido deveria bloquear")
+
+# --- falha fechada: qualquer código diferente de 0 e 2 liberaria a ação ---
+semPython = WORK / "bin"; semPython.mkdir()
+for (ag, matcher) in CMDS:
+    for raw in ("null", "[]", '{"tool_name": "Bash", "tool_input": "x"}', '{"tool_name": "Bash", "tool_input": {"command": 5}}'):
+        total += 1
+        if run(ag, matcher, None, raw=raw, shell="/bin/sh") != B:
+            fails.append(f"FECHADA {ag} {matcher} deveria bloquear: {raw}")
+    total += 1
+    if run(ag, matcher, {}, env={"PATH": str(semPython)}, shell="/bin/sh") != B:
+        fails.append(f"FECHADA {ag} {matcher} sem python3 deveria bloquear")
 
 shutil.rmtree(WORK, ignore_errors=True)
 print(f"{total} casos, {len(fails)} falhas")

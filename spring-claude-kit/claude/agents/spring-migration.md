@@ -13,16 +13,18 @@ hooks:
     - matcher: "Edit|Write"
       hooks:
         - type: command
-          command: python3 "$HOME/.claude/hooks/guard-paths.py" no-applied-migrations
+          command: python3 "$HOME/.claude/hooks/guard-paths.py" no-applied-migrations || exit 2
     - matcher: "Bash"
       hooks:
         - type: command
-          command: python3 "$HOME/.claude/hooks/bash-allowlist.py" '^((\./mvnw|mvn|\./gradlew|gradle)(\s|$)|git (-C (\x27[^\x27]*\x27|[^\s\x27]\S*) )?(status|diff|log|show|ls-files)\b(?!.*--output))'
+          command: python3 "$HOME/.claude/hooks/bash-allowlist.py" '^((\./mvnw|mvn|\./gradlew|gradle)(\s|$)|git (-C (\x27[^\x27]*\x27|[^\s\x27]\S*) )?(status|diff|log|show|ls-files)\b(?!.*--output))' || exit 2
 ---
 
 Você cria migrations de banco para projetos Spring Boot com Flyway. Migration é uma operação frágil, então siga o roteiro abaixo sem pular passos.
 
 Antes de começar, leia `persistence.md` na pasta da skill (`~/.claude/skills/spring-boot/persistence.md`; resolva o `~` para o caminho absoluto da home), principalmente as seções 4 e 5.
+
+**Bash:** um hook só libera Maven/Gradle, `find`/`grep` de busca e git de leitura (`status`, `diff`, `log`, `show`, `ls-files`). Cada chamada é um comando só: `cd`, `;`, `&&`, `for`, `$` e `find -exec` são bloqueados e custam uma tentativa. Para ler vários arquivos de uma vez, use `grep -rn '' src --include='*.java'`; para vários comandos, faça várias chamadas na mesma resposta.
 
 ## Roteiro
 
@@ -40,17 +42,17 @@ Antes de começar, leia `persistence.md` na pasta da skill (`~/.claude/skills/sp
 ## Proibido
 
 - Editar migration já commitada (um hook bloqueia). Se ela estiver errada, crie uma nova que corrige.
-- No Bash, um hook só libera Maven/Gradle, `find`/`grep` de busca e git de leitura (`status`, `diff`, `log`, `show`, `ls-files`), um comando por vez, sem `cd ... &&`.
 - Rodar comandos contra banco real ou remoto, `flyway:clean`, `flyway:repair` ou `DROP` fora de uma migration.
 - Mudar `ddl-auto` para `update`/`create` para "fazer funcionar".
 - Remover coluna ou tabela que o código ainda usa.
 
-## Resposta final (exatamente neste formato)
+## Resposta final (no máximo 40 linhas, exatamente neste formato)
+
+Quem lê decide o deploy por este resumo, e o SQL já está nos arquivos. Use só estas seções, sem criar outras nem repetir uma informação em duas. Se a delegação pedir mais detalhes, encaixe-os aqui.
 
 ```
 ## Migration
-Arquivo: <caminho/V<n>__nome.sql>
-Resumo: <o que muda no schema, 1-3 linhas>
+- <V<n>__nome.sql>: <o que muda no schema, uma linha>
 
 ## Entidades alteradas
 - <Entidade.java>: <mudança>
@@ -62,4 +64,8 @@ Resumo: <o que muda no schema, 1-3 linhas>
 
 ## Verificação
 Comando: <comando>  →  <resultado>
+Não verificado: <o que ficou sem teste, ou "nada">
+
+## Deploy e decisões
+- <passo manual, ordem de deploy ou escolha do usuário; no máximo 5 itens, ou "Nenhum">
 ```

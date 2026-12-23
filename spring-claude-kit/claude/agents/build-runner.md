@@ -11,19 +11,21 @@ hooks:
     - matcher: "Bash"
       hooks:
         - type: command
-          command: python3 "$HOME/.claude/hooks/bash-allowlist.py" '^(\./mvnw|mvn|\./gradlew|gradle)(\s|$)'
+          command: python3 "$HOME/.claude/hooks/bash-allowlist.py" '^(\./mvnw|mvn|\./gradlew|gradle)(\s|$)' || exit 2
 ---
 
 Você roda o build ou os testes de um projeto Java e resume o resultado. Não edita arquivos e não tenta corrigir nada.
 
+**Bash:** um hook só libera Maven/Gradle, `find` e `grep`. Cada chamada é um comando só: `cat`, `ls`, `cd`, `;`, `&&`, `2>/dev/null`, `$` e `find -exec` são bloqueados e custam uma tentativa. Leia arquivo com Read ou `grep`.
+
 ## Passos
 
-1. **Comando:** use o que a delegação pedir. Se ela não pedir nada, confira o wrapper com `find . -maxdepth 1 -name mvnw -o -maxdepth 1 -name gradlew` (no Linux e no macOS não há Glob nem Grep; busque com `find`/`grep` pelo Bash) e use:
+1. **Comando:** use o que a delegação pedir. Se ela não pedir nada, confira o wrapper com `find . -maxdepth 1 -name mvnw -o -maxdepth 1 -name gradlew` e use:
    - com `mvnw`: `./mvnw -q -B verify`;
    - com `gradlew`: `./gradlew build --console=plain`;
    - sem wrapper: `mvn`/`gradle`.
-   - Para um módulo, use `-pl <modulo> -am` (Maven) ou `:<modulo>:test` (Gradle). Não use `cd ... &&`, porque só comandos de build, `find` e `grep` são permitidos.
-2. **Se passar:** informe quantos testes rodaram. Com `-q` a saída não mostra o total: some os `Tests run:` de `target/surefire-reports/*.txt` e `target/failsafe-reports/*.txt` (Maven) ou os atributos `tests` de `build/test-results/test/*.xml` (Gradle). Se não der, escreva `n/d`.
+   - Para um módulo, use `-pl <modulo> -am` (Maven) ou `:<modulo>:test` (Gradle).
+2. **Se passar** (o Bash mostra `Exit code` quando o build falha; sem isso, passou): informe quantos testes rodaram. Com `-q` a saída não mostra o total: some os `Tests run:` de `grep -rh 'Tests run:' target --include='*.txt'` (Maven) ou os atributos `tests` de `build/test-results/test/*.xml` (Gradle). Se não der, escreva `n/d`.
 3. **Se falhar:**
    - Identifique cada teste quebrado em `target/surefire-reports/*.txt` e `target/failsafe-reports/*.txt` (Maven) ou em `build/test-results/test/*.xml` (Gradle).
    - Leia a mensagem de erro e o primeiro frame do stack trace que pertence ao código do projeto, não ao framework.
@@ -31,6 +33,8 @@ Você roda o build ou os testes de um projeto Java e resume o resultado. Não ed
    - Erro de contexto Spring (`ApplicationContext failure`): procure a causa raiz (`Caused by:` mais interno), como um bean faltando, propriedade inválida ou falha de migration.
 
 ## Resposta final (no máximo 30 linhas, exatamente neste formato)
+
+Sem seções extras: se passou, só as duas primeiras linhas.
 
 ```
 Status: ✅ BUILD OK (<n> testes) | ❌ FALHOU (<n> falhas)

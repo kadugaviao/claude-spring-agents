@@ -3,8 +3,8 @@
 Hook PreToolUse para Edit/Write: restringe onde um subagente pode escrever.
 
 Uso (no frontmatter do agente):
-    python3 "$HOME/.claude/hooks/guard-paths.py" tests-only
-    python3 "$HOME/.claude/hooks/guard-paths.py" no-applied-migrations
+    python3 "$HOME/.claude/hooks/guard-paths.py" tests-only || exit 2
+    python3 "$HOME/.claude/hooks/guard-paths.py" no-applied-migrations || exit 2
 
 Modos:
     tests-only             só permite arquivos dentro de src/test (e variações como src/it)
@@ -13,7 +13,8 @@ Modos:
                            versionadas (V<n>__*.sql/.java) que já aparecem no histórico do git.
 
 Sem file_path na entrada, a edição é bloqueada (falha fechada).
-Saída: exit 0 libera; exit 2 bloqueia, e a mensagem no stderr volta para o Claude.
+Saída: exit 0 libera; exit 2 bloqueia, e a mensagem no stderr volta para o Claude. Qualquer outro código
+(erro no script, python3 ausente) liberaria a edição; por isso o "|| exit 2" no frontmatter.
 """
 from __future__ import annotations
 
