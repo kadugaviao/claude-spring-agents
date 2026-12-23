@@ -29,6 +29,8 @@ CENARIOS = {
     "gradle-ok": ("build-runner", ["gradle"], RODAR, lambda r: build(r, True, 3, 0, 0)),
     "gradle-falha": ("build-runner", ["gradle", "gradle-falha"], RODAR,
                      lambda r: build(r, False, 4, 2, 1, "dezPorCento", "parcelaZeroDevolveOPreco")),
+    "gradle-multimodulo": ("build-runner", ["gradle", "gradle-multimodulo"], RODAR,
+                           lambda r: build(r, False, 6, 1, 1, "iguais")),
     "multimodulo-falha": ("build-runner", ["multimodulo"], RODAR, lambda r: build(r, False, 5, 1, 1, "iguais")),
     "relatorio-velho": ("build-runner", ["multimodulo", "multimodulo-relatorio-velho"], RODAR,
                         lambda r: build(r, True, 5, 0, 1)),
