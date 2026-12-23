@@ -11,6 +11,7 @@ description: Convenções, armadilhas e mudanças de versão do Spring Boot (3.x
 2. Use o wrapper do projeto: `./mvnw` ou `./gradlew`. Só use `mvn`/`gradle` se não houver wrapper.
 3. O padrão do projeto vence estas regras. Se ele já usa Lombok, MapStruct, pacotes por camada ou outro estilo de nome, siga o projeto. As regras abaixo valem quando não há padrão.
 4. O shell pode ser zsh, que aborta com `no matches found` quando um glob sem aspas não casa com nenhum arquivo. Ponha entre aspas todo padrão passado a um comando: `--include='*.java'`, `-name '*.java'`, `-Dtest='*Repository*'`.
+5. Não crie migration nem índice que a tarefa não pediu, porque isso muda o banco de produção e pode bloquear gravações. Sugira no resumo. O índice de uma FK nova faz parte da mudança.
 
 ## Estrutura
 
@@ -18,15 +19,13 @@ description: Convenções, armadilhas e mudanças de versão do Spring Boot (3.x
 - **Controller:** só HTTP (entrada, validação, status, mapeamento para DTO). Sem regra de negócio e sem acessar repository.
 - **Service:** regra de negócio e transação. `@Transactional` no service, `@Transactional(readOnly = true)` em consultas.
 - **DTOs:** `record` com Bean Validation (`@NotBlank`, `@Email`, `@Positive`...). Nunca exponha nem receba entidade JPA na API.
-- **Injeção:** por construtor com campos `final`. Nunca `@Autowired` em campo.
 - **Configuração:** `@ConfigurationProperties` com `record` e `@Validated`, em vez de vários `@Value`.
 - **Java moderno:** records, `switch` com pattern matching, `var` quando o tipo é óbvio. Em Java 21+ com Boot 3.2+, avalie `spring.threads.virtual.enabled=true` para I/O bloqueante.
 
 ## API REST
 
-- **Erros:** um `@RestControllerAdvice` que devolve `ProblemDetail` (RFC 9457). Exceções de domínio (ex.: `RecursoNaoEncontradoException`) viram 404/409/422 ali, não em `try/catch` no controller.
+- **Erros:** centralizados em um `@RestControllerAdvice`. Exceções de domínio (ex.: `RecursoNaoEncontradoException`) viram 404/409/422 ali, não em `try/catch` no controller nem com `ResponseStatusException` no service.
 - **Validação:** `@Valid` no `@RequestBody`. A resposta 400 lista os campos inválidos.
-- **Status:** `201` + header `Location` no POST, `204` no DELETE sem corpo, `404` para recurso inexistente.
 - **Paginação:** receba `Pageable` e devolva um DTO de página. Não serialize `Page<Entidade>`/`PageImpl` direto. Spring Data 3.3+: `@EnableSpringDataWebSupport(pageSerializationMode = VIA_DTO)`.
 - **Clientes HTTP:** `RestClient` ou interface com `@HttpExchange`. Não use `RestTemplate` em código novo: ele é deprecated no Spring Framework 7.1 (Boot 4.2), com remoção prevista no 8.0.
 
@@ -34,10 +33,9 @@ description: Convenções, armadilhas e mudanças de versão do Spring Boot (3.x
 
 - `spring.jpa.open-in-view=false`.
 - `@ManyToOne` e `@OneToOne` são EAGER por padrão: declare `fetch = FetchType.LAZY`.
-- Evite N+1 com `JOIN FETCH`, `@EntityGraph` ou projeção em DTO/record.
 - Schema só via Flyway. Use `spring.jpa.hibernate.ddl-auto=validate` (nunca `update` fora de protótipo).
 - Nada de `@Data` do Lombok em entidade, porque `equals`/`hashCode`/`toString` quebram com proxies e relacionamentos.
-- Detalhes, convenções de migration e armadilhas de transação: [persistence.md](persistence.md)
+- **Antes de criar ou alterar uma migration, ou de mexer em transação, leia [persistence.md](persistence.md)**: tem as convenções de nome, as formas seguras para tabela com dados e as armadilhas de `@Transactional`.
 
 ## Segurança
 
